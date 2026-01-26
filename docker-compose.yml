@@ -82,11 +82,15 @@ services:
       debezium:
         condition: service_started
     command: >
-      sh -c "echo Waiting for Debezium...;
-      until curl -s http://debezium:8083/connectors >/dev/null; do sleep 3; done;
-      echo Registering MySQL connector...;
-      curl -X POST http://debezium:8083/connectors -H 'Content-Type: application/json' -d @/config/mysql-connector.json;
-      echo Done."
+      sh -c '
+        echo "Waiting for Debezium...";
+        until [ "$(curl -s -o /dev/null -w "%{http_code}" http://debezium:8083/connectors)" = "200" ]; do
+          sleep 3;
+        done;
+        echo "Registering MySQL connector...";
+        curl -X POST http://debezium:8083/connectors -H "Content-Type: application/json" -d @/config/mysql-connector.json;
+        echo "Done."
+      '
     volumes:
       - ./debezium-connector-config:/config
 
