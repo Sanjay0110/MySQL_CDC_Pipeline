@@ -6,6 +6,8 @@ This repository demonstrates a **Change Data Capture (CDC) pipeline** using MySQ
 
 ## Architecture
 
+
+
 MySQL → Binlog → Debezium → Kafka → Kafka Consumer → Redis
 
 - **MySQL**: Source database with binary logging enabled.
@@ -38,6 +40,13 @@ MySQL keeps a record of every change in its binary log. Instead of constantly re
 - Docker: To run services inside containers
 - MySQL Workbench (optional): To connect to the MySQL container and run queries visually
 - Nodejs: To build and run the Kafka consumer
+
+---
+
+## 📁 Project Structure
+- docker-compose.yml: spin up MySQL, Kafka, Debezium, Redis, builds kafka-consumer and debezium connector setup.
+- debezium-config/mysql-connector.json: Debezium connector configuration.
+- kafkaConsumer/consumer.js: kafka consumer (Node.js) that reads events and updates Redis.
 
 ---
 
@@ -126,3 +135,20 @@ GET users:1
 # Expected output (JSON format):
 # {"id":1,"name":"Sanjay","email":"sanjay@test.com"}
 ```
+
+---
+
+## ✅ Success
+🚀 Congratulations! You have successfully built a real-time data pipeline that keeps Redis in sync with MySQL using Kafka and Debezium - without making any extra read queries to the database.
+
+---
+
+## Extending the pipeline
+
+This same architecture can be reused to:
+- Update search indexes (Elasticsearch/OpenSearch)
+- Feed analytics and dashboards
+- Create audit logs or compliance streams
+- Sync data to data warehouses
+- Trigger actions in other microservices
+- Power real-time notifications and ML model inputs
