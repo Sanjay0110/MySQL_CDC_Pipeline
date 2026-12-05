@@ -20,6 +20,12 @@ const consumer = kafka.consumer({
 });
 
 async function run() {
+  // Validate required environment variables before starting
+  if (!process.env.KAFKA_BROKERS || !process.env.REDIS_HOST || !process.env.DB_PASSWORD) {
+    console.error('Missing required environment variables: KAFKA_BROKERS, REDIS_HOST, DB_PASSWORD');
+    process.exit(1);
+  }
+
   await consumer.connect();
   await consumer.subscribe({
     topic: 'appdb.appdb.users',
@@ -42,31 +48,55 @@ async function run() {
         const after = payload.after;
         const before = payload.before;
 
-        if (!op || !after && op !== 'd') {
-          console.error('Missing or invalid operation or payload data');
+        // Validate required fields in payload
+        if (!op) {
+          console.error('Missing operation (op) in payload');
           return;
         }
 
         if (op === 'c' || op === 'u') {
+          if (!after || !after.id) {
+            console.error('Create or update operation requires valid after payload with id');
+            return;
+          }
           const key = `user:${after.id}`;
           try {
             await redis.set(key, JSON.stringify(after), 'EX', 3600);
             console.log(`SET ${key}`);
           } catch (err) {
-            console.error(`Redis SET failed for key ${key}:`, err);
+            console.error(`Redis SET failed for key ${key}:`, {
+              error: err.message,
+              topic: message.topic,
+              partition: message.partition,
+              offset: message.offset,
+              timestamp: new Date().toISOString()
+            });
           }
         } else if (op === 'd') {
+          if (!before || !before.id) {
+            console.error('Delete operation requires valid before payload with id');
+            return;
+          }
           const key = `user:${before.id}`;
           try {
             await redis.del(key);
             console.log(`DEL ${key}`);
           } catch (err) {
-            console.error(`Redis DEL failed for key ${key}:`, err);
+            console.error(`Redis DEL failed for key ${key}:`, {
+              error: err.message,
+              topic: message.topic,
+              partition: message.partition,
+              offset: message.offset,
+              timestamp: new Date().toISOString()
+            });
           }
+        } else {
+          console.error('Unsupported operation type:', op);
+          return;
         }
       } catch (err) {
         // Log error without exposing sensitive data
-        console.error('Error processing message:', { 
+        console.error('Error processing message:', {
           error: err.message,
           topic: message.topic,
           partition: message.partition,
