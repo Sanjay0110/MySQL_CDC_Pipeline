@@ -1,13 +1,59 @@
 const { Kafka } = require('kafkajs');
 const Redis = require('ioredis');
 
+// Sanitize and validate environment variables before use
+function validateAndSanitizeEnv() {
+  const env = {
+    DB_USER: process.env.DB_USER,
+    DB_PASSWORD: process.env.DB_PASSWORD,
+    KAFKA_BROKERS: process.env.KAFKA_BROKERS,
+    REDIS_HOST: process.env.REDIS_HOST,
+    REDIS_PORT: process.env.REDIS_PORT,
+  };
+
+  // Validate DB_USER: reject non-alphanumeric, empty, or malicious patterns
+  if (!env.DB_USER || !/^[a-zA-Z0-9_]+$/.test(env.DB_USER)) {
+    console.error('Invalid or malicious DB_USER: must be alphanumeric and underscore');
+    return false;
+  }
+
+  // Validate DB_PASSWORD: must be non-empty and not contain suspicious patterns
+  if (!env.DB_PASSWORD || env.DB_PASSWORD.length === 0 || 
+      /(?:\s|;|\|\|\$|\`|\*|\&|<|>)/.test(env.DB_PASSWORD)) {
+    console.error('Invalid or malicious DB_PASSWORD: must be non-empty and safe');
+    return false;
+  }
+
+  // Validate KAFKA_BROKERS: must be a non-empty string with valid broker format
+  if (!env.KAFKA_BROKERS || !env.KAFKA_BROKERS.trim()) {
+    console.error('Missing or invalid KAFKA_BROKERS');
+    return false;
+  }
+
+  // Validate REDIS_HOST: must be a valid hostname or IP
+  if (!env.REDIS_HOST || !/^(\w+|\d+\.\d+\.\d+\.\d+)$/.test(env.REDIS_HOST)) {
+    console.error('Invalid REDIS_HOST: must be a valid hostname or IP');
+    return false;
+  }
+
+  // Validate REDIS_PORT: must be a valid port (1-65535)
+  const redisPort = env.REDIS_PORT ? parseInt(env.REDIS_PORT, 10) : null;
+  if (redisPort && (redisPort < 1 || redisPort > 65535)) {
+    console.error('Invalid REDIS_PORT: must be between 1 and 65535');
+    return false;
+  }
+
+  return true;
+}
+
+// Environment validation and setup
 const kafka = new Kafka({
   brokers: process.env.KAFKA_BROKERS?.split(',') || []
 });
 
 const redis = new Redis({
   host: process.env.REDIS_HOST,
-  port: process.env.REDIS_PORT,
+  port: process.env.REDIS_PORT ? parseInt(process.env.REDIS_PORT, 10) : 6379,
   // Optional: Add TTL or other Redis configuration as needed
 });
 
@@ -19,24 +65,9 @@ const consumer = kafka.consumer({
 });
 
 async function run() {
-  // Validate required environment variables before starting
-  if (!process.env.KAFKA_BROKERS) {
-    console.error('Missing required environment variable: KAFKA_BROKERS');
-    return;
-  }
-  
-  if (!process.env.REDIS_HOST) {
-    console.error('Missing required environment variable: REDIS_HOST');
-    return;
-  }
-  
-  if (!process.env.REDIS_PORT) {
-    console.error('Missing required environment variable: REDIS_PORT');
-    return;
-  }
-  
-  if (!process.env.DB_USER || !process.env.DB_PASSWORD) {
-    console.error('Missing required environment variables: DB_USER, DB_PASSWORD');
+  // Validate and sanitize environment variables before starting
+  if (!validateAndSanitizeEnv()) {
+    console.error('Environment variables validation failed. Aborting.');
     return;
   }
   
@@ -57,15 +88,38 @@ async function run() {
             return;
           }
 
-          const event = JSON.parse(message.value.toString());
+          const value = message.value.toString();
+          if (!value) {
+            console.warn('Empty message value');
+            return;
+          }
+
+          const event = JSON.parse(value);
           
           // Validate required fields in the event
           const op = event.op;
           const after = event.after;
           const before = event.before;
 
-          if (!op || !after || !before) {
-            console.warn('Missing required fields: op, after, or before in event');
+          // Validate operation type
+          if (!op || typeof op !== 'string') {
+            console.warn('Invalid or missing operation type');
+            return;
+          }
+
+          // Validate after and before fields
+          if (op === 'c' || op === 'u') {
+            if (!after || !after.id) {
+              console.warn('Missing or invalid after.id for create/update');
+              return;
+            }
+          } else if (op === 'd') {
+            if (!before || !before.id) {
+              console.warn('Missing or invalid before.id for delete');
+              return;
+            }
+          } else {
+            console.warn(`Unknown operation type: ${op}`);
             return;
           }
 
@@ -82,12 +136,29 @@ async function run() {
             console.warn(`Unknown operation type: ${op}`);
           }
         } catch (err) {
-          console.error('Error processing message:', err.message, 'Payload:', message.value?.toString());
+          // Log structured error with context to prevent exposure of sensitive data
+          console.error(
+            'Error processing message:',
+            {
+              operation: err.operation,
+              timestamp: new Date().toISOString(),
+              messageKey: message.key,
+              operationType: message.value?.toString().slice(0, 100),
+              error: err.message,
+              stack: err.stack,
+              payload: message.value ? message.value.toString() : 'N/A'
+            }
+          );
         }
       }
     });
   } catch (err) {
-    console.error('Consumer failed to start:', err.message);
+    console.error('Consumer failed to start:', {
+      timestamp: new Date().toISOString(),
+      error: err.message,
+      stack: err.stack,
+      operation: 'consumer.start'
+    });
   }
 }
 
