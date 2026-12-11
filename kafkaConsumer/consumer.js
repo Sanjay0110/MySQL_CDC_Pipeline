@@ -28,11 +28,33 @@ async function run() {
     autoCommit: true,
     eachMessage: async ({ message }) => {
       try {
+        // Validate message value before parsing
+        if (!message.value || typeof message.value !== 'string') {
+          console.warn('Invalid or missing message value; skipping processing');
+          return;
+        }
+
         const event = JSON.parse(message.value.toString());
         const payload = event.payload || event;
         const op = payload.op;
         const after = payload.after;
         const before = payload.before;
+
+        // Validate required fields
+        if (!op) {
+          console.warn('Missing or invalid "op" field; skipping processing');
+          return;
+        }
+
+        if ((op === 'c' || op === 'u') && !after) {
+          console.warn('Missing "after" field for create/update operation; skipping processing');
+          return;
+        }
+
+        if (op === 'd' && !before) {
+          console.warn('Missing "before" field for delete operation; skipping processing');
+          return;
+        }
 
         if (op === 'c' || op === 'u') {
           const key = `user:${after.id}`;
