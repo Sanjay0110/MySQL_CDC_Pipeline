@@ -28,25 +28,41 @@ async function run() {
     autoCommit: true,
     eachMessage: async ({ message }) => {
       try {
-        const event = JSON.parse(message.value.toString());
-        const payload = event.payload || event;
+        // Validate message.value is a valid JSON string
+        if (!message.value || message.value.toString().trim() === '') {
+          console.error('Empty or null payload received; rejecting message');
+          return;
+        }
+
+        const value = message.value.toString();
+        const parsed = JSON.parse(value);
+        const payload = parsed.payload || parsed;
         const op = payload.op;
         const after = payload.after;
         const before = payload.before;
+
+        // Validate operation type
+        if (!['c', 'u', 'd'].includes(op)) {
+          console.error(`Unknown operation type: ${op}; rejecting message`);
+          return;
+        }
 
         if (op === 'c' || op === 'u') {
           const key = `user:${after.id}`;
           await redis.set(key, JSON.stringify(after));
           console.log(`SET ${key}`);
         } else if (op === 'd') {
+          if (!before || !before.id) {
+            console.error('Delete operation requires valid before data; rejecting message');
+            return;
+          }
           const key = `user:${before.id}`;
           await redis.del(key);
           console.log(`DEL ${key}`);
         }
       } catch (err) {
         console.error('Error processing message', err);
-      }
-    }
+      }    }
   });
 }
 
