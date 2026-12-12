@@ -6,7 +6,7 @@
     "database.hostname": "mysql",
     "database.port": "3306",
     "database.user": "root",
-    "database.password": "root",
+    "database.password": "${DB_PASSWORD}",
     "database.server.id": "184054",
 
     "topic.prefix": "appdb",
